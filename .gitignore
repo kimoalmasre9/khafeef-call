@@ -1,5 +1,6 @@
 android/build/
 android/*.keystore
 android/*.apk
+android/*.idsig
 node_modules/
 .DS_Store
