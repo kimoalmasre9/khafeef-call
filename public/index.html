@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f1517" />
+    <meta
+      name="description"
+      content="خفيف — تطبيق اتصال فيديو وصوت مباشر عبر WebRTC مصمم لاستهلاك أقل قدر ممكن من البيانات."
+    />
+    <title>خفيف — اتصال فيديو بأقل بيانات</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none'%3E%3Crect width='28' height='28' rx='7' fill='%230f1517'/%3E%3Cpath d='M5.5 14A8.5 8.5 0 1 1 14 22.5' stroke='%232ba88a' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='14' r='2.5' fill='%232ba88a'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <!-- الشاشة الرئيسية (Lobby) -->
+    <main id="lobbyView" class="lobby-view">
+      <header class="brand-header">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+            <path
+              d="M4.5 14C4.5 8.75 8.75 4.5 14 4.5C19.25 4.5 23.5 8.75 23.5 14C23.5 19.25 19.25 23.5 14 23.5"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+            />
+            <path
+              d="M8.5 14.5C8.5 11.46 10.96 9 14 9C17.04 9 19.5 11.46 19.5 14.5C19.5 17.54 17.04 20 14 20"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              opacity="0.72"
+            />
+            <circle cx="14" cy="14.5" r="2.2" fill="currentColor" />
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <h1>خفيف</h1>
+          <p>اتصال فيديو مباشر بأقل استهلاك للبيانات</p>
+        </div>
+      </header>
+
+      <section class="lobby-panel" aria-label="بدء أو الانضمام إلى مكالمة">
+        <div class="field-group">
+          <label for="displayNameInput">الاسم (اختياري)</label>
+          <input
+            id="displayNameInput"
+            type="text"
+            maxlength="32"
+            autocomplete="nickname"
+            placeholder="مثال: أحمد"
+          />
+        </div>
+
+        <div class="field-group">
+          <label for="roomIdInput">رمز الغرفة</label>
+          <div class="room-row">
+            <input
+              id="roomIdInput"
+              type="text"
+              maxlength="32"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="اكتب رمزاً أو أنشئ غرفة جديدة"
+            />
+            <button id="joinBtn" class="btn btn-secondary" type="button">انضمام</button>
+          </div>
+        </div>
+
+        <div class="primary-actions">
+          <button id="createBtn" class="btn btn-primary" type="button">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14v-4z" stroke-linejoin="round" />
+              <rect x="3" y="6" width="12" height="12" rx="2" />
+            </svg>
+            <span>إنشاء غرفة جديدة</span>
+          </button>
+
+          <button id="demoBtn" class="btn btn-ghost" type="button" title="اختبر ضغط WebRTC والعداد مباشرة على جهازك">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9" />
+              <polygon points="10,8 16,12 10,16" fill="currentColor" stroke="none" />
+            </svg>
+            <span>تجربة محلية فورية</span>
+          </button>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="preset-section">
+          <div class="section-head">
+            <span>وضع توفير البيانات الافتراضي</span>
+            <span id="presetEstimateLabel" class="mono-hint">≈ 1.5 MB/دقيقة</span>
+          </div>
+          <div id="lobbyPresets" class="preset-grid" role="radiogroup" aria-label="اختر وضع الجودة"></div>
+        </div>
+
+        <details class="advanced-settings">
+          <summary>إعدادات التوفير المتقدمة والشبكة</summary>
+          <div class="advanced-body">
+            <div class="setting-row">
+              <div>
+                <strong>حد استهلاك الجلسة</strong>
+                <span class="setting-hint">يتحول إلى صوت فقط تلقائياً عند بلوغ الحد</span>
+              </div>
+              <select id="dataCapSelect" aria-label="حد استهلاك البيانات">
+                <option value="0">بدون حد</option>
+                <option value="5">5 MB</option>
+                <option value="10">10 MB</option>
+                <option value="25" selected>25 MB</option>
+                <option value="50">50 MB</option>
+                <option value="100">100 MB</option>
+              </select>
+            </div>
+
+            <label class="toggle-row">
+              <div>
+                <strong>تخفيض الجودة تلقائياً</strong>
+                <span class="setting-hint">عند ضعف الشبكة أو ارتفاع فقد الحزم</span>
+              </div>
+              <input id="autoDegradeToggle" type="checkbox" checked />
+            </label>
+
+            <label class="toggle-row">
+              <div>
+                <strong>إيقاف الفيديو في الخلفية</strong>
+                <span class="setting-hint">يوقف إرسال الكاميرا عند مغادرة التبويب</span>
+              </div>
+              <input id="bgPauseToggle" type="checkbox" checked />
+            </label>
+
+            <div class="turn-fields">
+              <div class="field-label-sm">رابط خادم الإشارة (مطلوب في تطبيق أندرويد للمكالمات بين جهازين)</div>
+              <input
+                id="signalUrlInput"
+                type="text"
+                dir="ltr"
+                placeholder="wss://call.example.com/ws"
+              />
+            </div>
+
+            <div class="turn-fields">
+              <div class="field-label-sm">خادم TURN (اختياري للشبكات المقيدة)</div>
+              <input
+                id="turnUrlInput"
+                type="text"
+                dir="ltr"
+                placeholder="turn:turn.example.com:3478"
+              />
+              <div class="turn-creds">
+                <input id="turnUserInput" type="text" dir="ltr" placeholder="Username" />
+                <input id="turnPassInput" type="password" dir="ltr" placeholder="Credential" />
+              </div>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <footer class="lobby-footer">
+        <span>Opus DTX</span>
+        <span>·</span>
+        <span>AV1 / VP9</span>
+        <span>·</span>
+        <span>اتصال مباشر P2P</span>
+      </footer>
+    </main>
+
+    <!-- شاشة المكالمة النشطة (Call Stage) -->
+    <section id="callView" class="call-view hidden" aria-label="شاشة المكالمة">
+      <div class="stage-area">
+        <video id="remoteVideo" class="remote-video" autoplay playsinline></video>
+
+        <div id="remoteFallback" class="remote-fallback">
+          <div id="remoteAvatar" class="avatar-ring">؟</div>
+          <p id="remoteStatusTitle" class="fallback-title">بانتظار انضمام الطرف الآخر…</p>
+          <p id="remoteStatusSub" class="fallback-sub">شارك رمز الغرفة ليبدأ الاتصال المباشر بأقل بيانات</p>
+        </div>
+
+        <!-- الشريط العلوي -->
+        <header class="call-topbar">
+          <div class="topbar-group">
+            <button id="copyRoomBtn" class="chip chip-interactive" type="button" title="نسخ رابط الغرفة">
+              <span id="roomCodeText" class="mono-val">—</span>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="9" y="9" width="13" height="13" rx="2" />
+                <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
+              </svg>
+            </button>
+            <div id="connChip" class="chip">
+              <span id="connDot" class="status-dot"></span>
+              <span id="connLabel">جارٍ الاتصال</span>
+            </div>
+          </div>
+
+          <div class="topbar-group">
+            <span id="callTimer" class="chip mono-val">00:00</span>
+            <button id="dataMeterBtn" class="chip chip-interactive chip-meter" type="button" title="عرض تفاصيل الاستهلاك">
+              <span id="liveDataMb" class="mono-val">0.00 MB</span>
+              <span class="chip-sep">·</span>
+              <span id="liveKbps" class="mono-val">0 kbps</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- شريط تحذير حد البيانات -->
+        <div id="capBanner" class="cap-banner hidden" role="alert">
+          <span id="capBannerText">تم بلوغ حد البيانات — تم التحويل لوضع صوت فقط.</span>
+        </div>
+
+        <!-- نافذة المعاينة المحلية (PiP) -->
+        <div id="localPip" class="local-pip">
+          <video id="localVideo" autoplay muted playsinline></video>
+          <div id="localVideoOff" class="local-off-overlay hidden">
+            <span>الكاميرا مغلقة</span>
+          </div>
+          <div class="pip-label">
+            <span id="pipPresetBadge" class="mono-val">360p</span>
+            <span id="pipMuteIcon" class="pip-muted hidden" title="الميكروفون مكتوم">مكتوم</span>
+          </div>
+        </div>
+
+        <!-- شريط التحكم السفلي -->
+        <div class="dock-wrapper">
+          <div id="presetPopover" class="preset-popover hidden" role="menu" aria-label="تغيير جودة البيانات">
+            <div class="popover-head">وضع البيانات المباشر</div>
+            <div id="livePresetList" class="popover-list"></div>
+          </div>
+
+          <nav class="call-dock" aria-label="أدوات التحكم بالمكالمة">
+            <button id="muteBtn" class="dock-btn" type="button" aria-label="كتم الميكروفون" title="الميكروفون (M)">
+              <svg class="icon-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
+                <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" stroke-linecap="round" />
+              </svg>
+              <svg class="icon-off hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M1 1l22 22M9 9v3a3 3 0 005.12 2.12M15 9.34V4a3 3 0 00-5.94-.6" stroke-linecap="round" />
+                <path d="M17 16.95A7 7 0 015 12v-2m14 0v2a7 7 0 01-.11 1.23M12 19v4M8 23h8" stroke-linecap="round" />
+              </svg>
+              <span class="dock-label">الصوت</span>
+            </button>
+
+            <button id="camBtn" class="dock-btn" type="button" aria-label="إيقاف الكاميرا" title="الكاميرا (V)">
+              <svg class="icon-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M23 7l-7 5 7 5V7z" stroke-linejoin="round" />
+                <rect x="1" y="5" width="15" height="14" rx="2" />
+              </svg>
+              <svg class="icon-off hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M16 16v1a2 2 0 01-2 2H3a2 2 0 01-2-2V7a2 2 0 012-2h2m5.66 0H14a2 2 0 012 2v3.34l1 1L23 7v10" stroke-linecap="round" stroke-linejoin="round" />
+                <line x1="1" y1="1" x2="23" y2="23" stroke-linecap="round" />
+              </svg>
+              <span class="dock-label">الكاميرا</span>
+            </button>
+
+            <button id="qualityBtn" class="dock-btn" type="button" aria-label="وضع توفير البيانات" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 20V10M18 20V4M6 20v-4" stroke-linecap="round" />
+              </svg>
+              <span id="dockQualityLabel" class="dock-label">360p</span>
+            </button>
+
+            <button id="drawerToggleBtn" class="dock-btn" type="button" aria-label="البيانات والمحادثة" title="الإحصاءات والمحادثة">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" stroke-linejoin="round" />
+              </svg>
+              <span id="unreadBadge" class="unread-dot hidden"></span>
+              <span class="dock-label">المزيد</span>
+            </button>
+
+            <button id="hangupBtn" class="dock-btn dock-btn-danger" type="button" aria-label="إنهاء المكالمة">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path
+                  d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.12.96.36 1.9.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0122 16.92z"
+                  transform="rotate(135 12 12)"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span class="dock-label">إنهاء</span>
+            </button>
+          </nav>
+        </div>
+      </div>
+
+      <!-- اللوحة الجانبية (الإحصاءات + محادثة DataChannel) -->
+      <aside id="sideDrawer" class="side-drawer hidden" aria-label="إحصاءات البيانات والمحادثة">
+        <div class="drawer-header">
+          <div class="drawer-tabs" role="tablist">
+            <button id="tabStats" class="tab-btn active" type="button" role="tab" aria-selected="true">البيانات</button>
+            <button id="tabChat" class="tab-btn" type="button" role="tab" aria-selected="false">المحادثة</button>
+          </div>
+          <button id="closeDrawerBtn" class="icon-close" type="button" aria-label="إغلاق اللوحة">×</button>
+        </div>
+
+        <div id="statsPane" class="drawer-pane">
+          <div class="stat-hero">
+            <div class="stat-hero-label">إجمالي البيانات المستهلكة</div>
+            <div id="statTotalMb" class="stat-hero-value mono-val">0.00 MB</div>
+            <div id="capProgressWrap" class="cap-progress-wrap hidden">
+              <div class="cap-progress-track">
+                <div id="capProgressBar" class="cap-progress-bar"></div>
+              </div>
+              <span id="capProgressText" class="mono-hint">0%</span>
+            </div>
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat-cell">
+              <span class="stat-k">مُرسَل</span>
+              <span id="statSent" class="stat-v mono-val">0 KB</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-k">مُستقبَل</span>
+              <span id="statRecv" class="stat-v mono-val">0 KB</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-k">سرعة الرفع</span>
+              <span id="statSendKbps" class="stat-v mono-val">0 kbps</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-k">سرعة التنزيل</span>
+              <span id="statRecvKbps" class="stat-v mono-val">0 kbps</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-k">ترميز الفيديو</span>
+              <span id="statVCodec" class="stat-v mono-val">—</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-k">ترميز الصوت</span>
+              <span id="statACodec" class="stat-v mono-val">OPUS</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-k">الدقة / الإطارات</span>
+              <span id="statRes" class="stat-v mono-val">—</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-k">الزمن (RTT)</span>
+              <span id="statRtt" class="stat-v mono-val">—</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-k">فقد الحزم</span>
+              <span id="statLoss" class="stat-v mono-val">0%</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-k">المسار</span>
+              <span id="statPath" class="stat-v">—</span>
+            </div>
+          </div>
+
+          <p class="stat-note">
+            يتم تفعيل <strong>Opus DTX</strong> لتقليل استهلاك الصوت عند الصمت، وضبط سقف البت تلقائياً عبر WebRTC.
+          </p>
+        </div>
+
+        <div id="chatPane" class="drawer-pane hidden">
+          <div id="chatMessages" class="chat-messages">
+            <div class="chat-empty">رسائل نصية خفيفة عبر DataChannel مباشرة بين الطرفين.</div>
+          </div>
+          <form id="chatForm" class="chat-form">
+            <input
+              id="chatInput"
+              type="text"
+              maxlength="400"
+              placeholder="اكتب رسالة خفيفة…"
+              autocomplete="off"
+            />
+            <button type="submit" class="btn btn-primary btn-send">إرسال</button>
+          </form>
+        </div>
+      </aside>
+    </section>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

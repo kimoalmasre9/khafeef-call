@@ -1,0 +1,13 @@
+{
+  "name": "khafeef-call",
+  "version": "1.0.0",
+  "description": "تطبيق اتصال فيديو خفيف جداً بأقل استهلاك للبيانات عبر WebRTC",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "private": true
+}
