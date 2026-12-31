@@ -573,6 +573,9 @@ function handleRemoteModeSync(msg) {
   }
 }
 
+const DEFAULT_SIGNALING_ORIGIN = 'https://khafeef-call.onrender.com';
+const DEFAULT_SIGNALING_WS_URL = 'wss://khafeef-call.onrender.com/ws';
+
 function resolveSignalingWsUrl() {
   const custom = ui.signalUrlInput ? ui.signalUrlInput.value.trim() : '';
   if (custom) {
@@ -586,7 +589,7 @@ function resolveSignalingWsUrl() {
     return `wss://${custom.replace(/\/+$/, '')}/ws`;
   }
   if (window.KHAFEEF_ANDROID || Boolean(window.KhafeefNative)) {
-    return '';
+    return DEFAULT_SIGNALING_WS_URL;
   }
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
   return `${proto}://${window.location.host}/ws`;
@@ -603,10 +606,12 @@ function getShareBaseOrigin() {
       const u = new URL(normalized.startsWith('http') ? normalized : `https://${normalized}`);
       return u.origin;
     } catch {
-      return '';
+      return DEFAULT_SIGNALING_ORIGIN;
     }
   }
-  return window.KHAFEEF_ANDROID || Boolean(window.KhafeefNative) ? '' : window.location.origin;
+  return window.KHAFEEF_ANDROID || Boolean(window.KhafeefNative)
+    ? DEFAULT_SIGNALING_ORIGIN
+    : window.location.origin;
 }
 
 /* ========== التدفق الحقيقي مع خادم الإشارة ========== */
@@ -618,13 +623,7 @@ async function startRoomCall(roomId) {
   }
 
   const wsUrl = resolveSignalingWsUrl();
-  if (!wsUrl) {
-    const adv = document.querySelector('.advanced-settings');
-    if (adv) adv.open = true;
-    ui.signalUrlInput?.focus();
-    showToast('أدخل رابط خادم الإشارة أولاً أو اختر «تجربة محلية فورية»');
-    return;
-  }
+  const baseOrigin = getShareBaseOrigin();
 
   savePrefs();
   const preset = QUALITY_PRESETS[state.presetId];
@@ -635,7 +634,7 @@ async function startRoomCall(roomId) {
   syncOutboundTrackStates();
 
   enterCallView(cleanId, false);
-  setConnectionStatus('بانتظار الطرف الآخر', 'connecting');
+  setConnectionStatus('جارٍ الاتصال بالخادم…', 'connecting');
 
   // تحديث الرابط ليسهل النسخ والمشاركة
   if (!window.KHAFEEF_ANDROID && !window.KhafeefNative) {
@@ -644,85 +643,126 @@ async function startRoomCall(roomId) {
     window.history.replaceState({}, '', nextUrl.toString());
   }
 
-  const ws = new WebSocket(wsUrl);
-  state.ws = ws;
+  // تنبيه لطيف وإيقاظ الخادم المجاني إذا كان في وضع السكون
+  let wokeHintTimer = setTimeout(() => {
+    if (state.inCall && (!state.ws || state.ws.readyState !== WebSocket.OPEN)) {
+      setConnectionStatus('جارٍ إيقاظ الخادم…', 'connecting');
+      showToast('يستيقظ الخادم المجاني الآن (قد يستغرق نحو 50 ثانية أول مرة)');
+    }
+  }, 3000);
 
-  ws.onopen = () => {
-    ws.send(
-      JSON.stringify({
-        type: 'join',
-        roomId: cleanId,
-        name: ui.displayNameInput.value.trim(),
-      })
-    );
-  };
+  if (baseOrigin) {
+    fetch(`${baseOrigin}/health`, { mode: 'no-cors' }).catch(() => {});
+  }
 
-  ws.onmessage = async (event) => {
-    let msg;
-    try {
-      msg = JSON.parse(event.data);
-    } catch {
+  let attempts = 0;
+  const maxAttempts = 5;
+
+  const connectSignal = () => {
+    if (!state.inCall) {
+      clearTimeout(wokeHintTimer);
       return;
     }
 
-    switch (msg.type) {
-      case 'room-full':
-        showToast(msg.message || 'الغرفة ممتلئة');
-        leaveCall();
-        break;
+    attempts += 1;
+    const ws = new WebSocket(wsUrl);
+    state.ws = ws;
+    let opened = false;
 
-      case 'joined':
-        state.peerName = msg.peerName || '';
-        if (msg.hasPeer) {
-          setConnectionStatus('جارٍ بدء الاتصال…', 'connecting');
-          await createAndSendOffer();
-        } else {
-          setConnectionStatus('بانتظار الطرف الآخر', 'connecting');
-        }
-        break;
+    ws.onopen = () => {
+      opened = true;
+      clearTimeout(wokeHintTimer);
+      ws.send(
+        JSON.stringify({
+          type: 'join',
+          roomId: cleanId,
+          name: ui.displayNameInput.value.trim(),
+        })
+      );
+    };
 
-      case 'peer-joined':
-        state.peerName = msg.peerName || '';
-        showToast(`انضم ${state.peerName || 'الطرف الآخر'} إلى المكالمة`);
-        updateRemoteFallbackUI(true, state.peerName || 'الطرف الآخر', 'جارٍ ربط المكالمة المباشرة…');
-        break;
+    ws.onmessage = async (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
 
-      case 'offer':
-        await handleRemoteOffer(msg.sdp);
-        break;
+      switch (msg.type) {
+        case 'room-full':
+          showToast(msg.message || 'الغرفة ممتلئة');
+          leaveCall();
+          break;
 
-      case 'answer':
-        await handleRemoteAnswer(msg.sdp);
-        break;
+        case 'joined':
+          state.peerName = msg.peerName || '';
+          if (msg.hasPeer) {
+            setConnectionStatus('جارٍ بدء الاتصال…', 'connecting');
+            await createAndSendOffer();
+          } else {
+            setConnectionStatus('بانتظار الطرف الآخر', 'connecting');
+          }
+          break;
 
-      case 'ice-candidate':
-        await handleRemoteCandidate(msg.candidate);
-        break;
+        case 'peer-joined':
+          state.peerName = msg.peerName || '';
+          showToast(`انضم ${state.peerName || 'الطرف الآخر'} إلى المكالمة`);
+          updateRemoteFallbackUI(true, state.peerName || 'الطرف الآخر', 'جارٍ ربط المكالمة المباشرة…');
+          break;
 
-      case 'mode-sync':
-        handleRemoteModeSync(msg);
-        break;
+        case 'offer':
+          await handleRemoteOffer(msg.sdp);
+          break;
 
-      case 'peer-left':
-        showToast('غادر الطرف الآخر المكالمة');
-        setConnectionStatus('غادر الطرف الآخر', 'error');
-        resetPeerConnectionOnly();
-        updateRemoteFallbackUI(true, 'غادر الطرف الآخر', 'بانتظار إعادة انضمامه…');
-        break;
+        case 'answer':
+          await handleRemoteAnswer(msg.sdp);
+          break;
 
-      case 'error':
-        showToast(msg.message || 'حدث خطأ في الاتصال');
-        break;
+        case 'ice-candidate':
+          await handleRemoteCandidate(msg.candidate);
+          break;
 
-      default:
-        break;
-    }
+        case 'mode-sync':
+          handleRemoteModeSync(msg);
+          break;
+
+        case 'peer-left':
+          showToast('غادر الطرف الآخر المكالمة');
+          setConnectionStatus('غادر الطرف الآخر', 'error');
+          resetPeerConnectionOnly();
+          updateRemoteFallbackUI(true, 'غادر الطرف الآخر', 'بانتظار إعادة انضمامه…');
+          break;
+
+        case 'error':
+          showToast(msg.message || 'حدث خطأ في الاتصال');
+          break;
+
+        default:
+          break;
+      }
+    };
+
+    ws.onerror = () => {
+      if (!opened && attempts < maxAttempts && state.inCall) {
+        return;
+      }
+      if (!opened) {
+        clearTimeout(wokeHintTimer);
+        setConnectionStatus('خطأ بالخادم', 'error');
+        showToast('تعذّر الاتصال بخادم الإشارة — حاول بعد لحظات');
+      }
+    };
+
+    ws.onclose = () => {
+      if (!opened && state.inCall && attempts < maxAttempts) {
+        setConnectionStatus(`جارٍ إعادة المحاولة (${attempts}/${maxAttempts})…`, 'connecting');
+        setTimeout(connectSignal, 4000);
+      }
+    };
   };
 
-  ws.onerror = () => {
-    setConnectionStatus('خطأ بالخادم', 'error');
-    showToast('تعذّر الاتصال بخادم الإشارة');
-  };
+  connectSignal();
 }
 
 async function createAndSendOffer() {
